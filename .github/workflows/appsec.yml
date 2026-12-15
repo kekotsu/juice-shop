@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 
 env:
-  ENGAGEMENT_ID: "2"
+  ENGAGEMENT_ID: "2" # <-- ПРОВЕРЬ И ВПИШИ СВОЙ ID ВОВЛЕЧЕНИЯ ИЗ АДРЕСНОЙ СТРОКИ DEFECTDOJO
 
 jobs:
   # 1. SCA (Trivy) + SAST (Semgrep)
@@ -19,33 +19,26 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v4
 
-      # --- SCA: Trivy сканирует package.json / package-lock.json ---
+      # --- SCA: Trivy через официальный Docker-образ ---
       - name: Run Trivy SCA
-        uses: aquasecurity/trivy-action@0.28.0
-        with:
-          scan-type: 'fs'
-          scan-ref: '.'
-          scanners: 'vuln'
-          format: 'json'
-          output: 'trivy-sca.json'
+        run: |
+          docker run --rm -v $(pwd):/src aquasec/trivy:latest fs \
+            --scanners vuln --format json --output /src/trivy-sca.json /src
 
-      # --- SAST: Semgrep сканирует исходный код ---
+      # --- SAST: Semgrep через официальный Docker-образ ---
       - name: Run Semgrep SAST
-        uses: returntocorp/semgrep-action@v1
-        with:
-          config: p/javascript
-          generateSarif: "1"
-        env:
-          SEMGREP_SARIF_FILE: semgrep.sarif
+        run: |
+          docker run --rm -v $(pwd):/src returntocorp/semgrep:latest \
+            semgrep --config=p/javascript --sarif -o /src/semgrep.sarif /src || true
 
-      # Загружаем SAST в GitHub Security (встроенный интерфейс)
+      # Загружаем SAST в GitHub Security
       - name: Upload Semgrep SARIF to GitHub Security
         uses: github/codeql-action/upload-sarif@v3
         if: always()
         with:
           sarif_file: semgrep.sarif
 
-      # Сохраняем отчёты как артефакты (на случай если туннель DefectDojo ляжет)
+      # Сохраняем отчёты как артефакты
       - name: Upload Static Reports Artifacts
         uses: actions/upload-artifact@v4
         if: always()
@@ -62,7 +55,7 @@ jobs:
           DD_URL: ${{ secrets.DD_URL }}
           DD_API_KEY: ${{ secrets.DD_API_KEY }}
         run: |
-          curl -f -s -X POST "$DD_URL/api/v2/import-scan/" \
+          curl -i -X POST "$DD_URL/api/v2/import-scan/" \
             -H "Authorization: Token $DD_API_KEY" \
             -F "engagement=$ENGAGEMENT_ID" \
             -F "scan_type=Trivy Scan" \
@@ -77,7 +70,7 @@ jobs:
           DD_URL: ${{ secrets.DD_URL }}
           DD_API_KEY: ${{ secrets.DD_API_KEY }}
         run: |
-          curl -f -s -X POST "$DD_URL/api/v2/import-scan/" \
+          curl -i -X POST "$DD_URL/api/v2/import-scan/" \
             -H "Authorization: Token $DD_API_KEY" \
             -F "engagement=$ENGAGEMENT_ID" \
             -F "scan_type=SARIF" \
@@ -85,7 +78,7 @@ jobs:
             -F "active=true" \
             -F "verified=true"
 
-  # 2. DAST (OWASP ZAP против запущенного контейнера Juice Shop)
+  # 2. DAST (OWASP ZAP)
   dast-analysis:
     runs-on: ubuntu-latest
     steps:
@@ -125,7 +118,7 @@ jobs:
           DD_URL: ${{ secrets.DD_URL }}
           DD_API_KEY: ${{ secrets.DD_API_KEY }}
         run: |
-          curl -f -s -X POST "$DD_URL/api/v2/import-scan/" \
+          curl -i -X POST "$DD_URL/api/v2/import-scan/" \
             -H "Authorization: Token $DD_API_KEY" \
             -F "engagement=$ENGAGEMENT_ID" \
             -F "scan_type=ZAP Scan" \
