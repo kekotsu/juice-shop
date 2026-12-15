@@ -1,0 +1,134 @@
+name: AppSec Pipeline (SCA + SAST + DAST)
+
+on:
+  push:
+    branches: [ "master", "main" ]
+  workflow_dispatch:
+
+env:
+  ENGAGEMENT_ID: "2"
+
+jobs:
+  # 1. SCA (Trivy) + SAST (Semgrep)
+  static-analysis:
+    runs-on: ubuntu-latest
+    permissions:
+      security-events: write
+      contents: read
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      # --- SCA: Trivy сканирует package.json / package-lock.json ---
+      - name: Run Trivy SCA
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          scan-type: 'fs'
+          scan-ref: '.'
+          scanners: 'vuln'
+          format: 'json'
+          output: 'trivy-sca.json'
+
+      # --- SAST: Semgrep сканирует исходный код ---
+      - name: Run Semgrep SAST
+        uses: returntocorp/semgrep-action@v1
+        with:
+          config: p/javascript
+          generateSarif: "1"
+        env:
+          SEMGREP_SARIF_FILE: semgrep.sarif
+
+      # Загружаем SAST в GitHub Security (встроенный интерфейс)
+      - name: Upload Semgrep SARIF to GitHub Security
+        uses: github/codeql-action/upload-sarif@v3
+        if: always()
+        with:
+          sarif_file: semgrep.sarif
+
+      # Сохраняем отчёты как артефакты (на случай если туннель DefectDojo ляжет)
+      - name: Upload Static Reports Artifacts
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: static-reports
+          path: |
+            trivy-sca.json
+            semgrep.sarif
+
+      # Отправляем SCA (Trivy) в DefectDojo
+      - name: Import Trivy SCA to DefectDojo
+        if: always()
+        env:
+          DD_URL: ${{ secrets.DD_URL }}
+          DD_API_KEY: ${{ secrets.DD_API_KEY }}
+        run: |
+          curl -f -s -X POST "$DD_URL/api/v2/import-scan/" \
+            -H "Authorization: Token $DD_API_KEY" \
+            -F "engagement=$ENGAGEMENT_ID" \
+            -F "scan_type=Trivy Scan" \
+            -F "file=@trivy-sca.json" \
+            -F "active=true" \
+            -F "verified=true"
+
+      # Отправляем SAST (Semgrep) в DefectDojo
+      - name: Import Semgrep SAST to DefectDojo
+        if: always()
+        env:
+          DD_URL: ${{ secrets.DD_URL }}
+          DD_API_KEY: ${{ secrets.DD_API_KEY }}
+        run: |
+          curl -f -s -X POST "$DD_URL/api/v2/import-scan/" \
+            -H "Authorization: Token $DD_API_KEY" \
+            -F "engagement=$ENGAGEMENT_ID" \
+            -F "scan_type=SARIF" \
+            -F "file=@semgrep.sarif" \
+            -F "active=true" \
+            -F "verified=true"
+
+  # 2. DAST (OWASP ZAP против запущенного контейнера Juice Shop)
+  dast-analysis:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Start OWASP Juice Shop container
+        run: |
+          docker run -d --name juice-shop -p 3000:3000 bkimminich/juice-shop:latest
+
+      - name: Wait for Juice Shop to start
+        run: |
+          for i in {1..30}; do
+            if curl -s http://localhost:3000 > /dev/null; then
+              echo "Juice Shop is up!"
+              break
+            fi
+            sleep 2
+          done
+
+      - name: Run OWASP ZAP Baseline Scan
+        run: |
+          mkdir -p zap-reports
+          chmod 777 zap-reports
+          docker run --rm --network="host" \
+            -v $(pwd)/zap-reports:/zap/wrk/:rw \
+            ghcr.io/zaproxy/zaproxy:stable \
+            zap-baseline.py -t http://localhost:3000 -J zap-report.json -r zap-report.html || true
+
+      - name: Upload ZAP Reports Artifacts
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: dast-reports
+          path: zap-reports/
+
+      - name: Import ZAP DAST to DefectDojo
+        if: always()
+        env:
+          DD_URL: ${{ secrets.DD_URL }}
+          DD_API_KEY: ${{ secrets.DD_API_KEY }}
+        run: |
+          curl -f -s -X POST "$DD_URL/api/v2/import-scan/" \
+            -H "Authorization: Token $DD_API_KEY" \
+            -F "engagement=$ENGAGEMENT_ID" \
+            -F "scan_type=ZAP Scan" \
+            -F "file=@zap-reports/zap-report.json" \
+            -F "active=true" \
+            -F "verified=true"
