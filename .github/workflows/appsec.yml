@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 
 env:
-  ENGAGEMENT_ID: "2" # <-- ПРОВЕРЬ И ВПИШИ СВОЙ ID ВОВЛЕЧЕНИЯ ИЗ АДРЕСНОЙ СТРОКИ DEFECTDOJO
+  ENGAGEMENT_ID: "2"
 
 jobs:
   # 1. SCA (Trivy) + SAST (Semgrep)
@@ -48,14 +48,14 @@ jobs:
             trivy-sca.json
             semgrep.sarif
 
-      # Отправляем SCA (Trivy) в DefectDojo
+      # Отправляем SCA (Trivy) в DefectDojo (reimport)
       - name: Import Trivy SCA to DefectDojo
         if: always()
         env:
           DD_URL: ${{ secrets.DD_URL }}
           DD_API_KEY: ${{ secrets.DD_API_KEY }}
         run: |
-          curl -i -X POST "$DD_URL/api/v2/import-scan/" \
+          curl -i -X POST "$DD_URL/api/v2/reimport-scan/" \
             -H "Authorization: Token $DD_API_KEY" \
             -F "engagement=$ENGAGEMENT_ID" \
             -F "scan_type=Trivy Scan" \
@@ -63,14 +63,14 @@ jobs:
             -F "active=true" \
             -F "verified=true"
 
-      # Отправляем SAST (Semgrep) в DefectDojo
+      # Отправляем SAST (Semgrep) в DefectDojo (reimport)
       - name: Import Semgrep SAST to DefectDojo
         if: always()
         env:
           DD_URL: ${{ secrets.DD_URL }}
           DD_API_KEY: ${{ secrets.DD_API_KEY }}
         run: |
-          curl -i -X POST "$DD_URL/api/v2/import-scan/" \
+          curl -i -X POST "$DD_URL/api/v2/reimport-scan/" \
             -H "Authorization: Token $DD_API_KEY" \
             -F "engagement=$ENGAGEMENT_ID" \
             -F "scan_type=SARIF" \
@@ -112,13 +112,14 @@ jobs:
           name: dast-reports
           path: zap-reports/
 
+      # Отправляем DAST (ZAP) в DefectDojo (reimport)
       - name: Import ZAP DAST to DefectDojo
         if: always()
         env:
           DD_URL: ${{ secrets.DD_URL }}
           DD_API_KEY: ${{ secrets.DD_API_KEY }}
         run: |
-          curl -i -X POST "$DD_URL/api/v2/import-scan/" \
+          curl -i -X POST "$DD_URL/api/v2/reimport-scan/" \
             -H "Authorization: Token $DD_API_KEY" \
             -F "engagement=$ENGAGEMENT_ID" \
             -F "scan_type=ZAP Scan" \
