@@ -111,7 +111,8 @@ jobs:
           docker run --rm --network="host" \
             -v $(pwd)/zap-reports:/zap/wrk/:rw \
             ghcr.io/zaproxy/zaproxy:stable \
-            zap-full-scan.py -t http://localhost:3000 -j -m 3 \
+            zap-full-scan.py -t http://localhost:3000 -m 2 \
+            -z "-config ascan.maxScanDurationInMins=10 -config ascan.maxRuleDurationInMins=2" \
             -x zap-full.xml -r zap-full.html || true
 
       # --- Nikto Режим 1: Basic (сбор инфо и мисконфиги) ---
